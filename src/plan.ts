@@ -92,41 +92,64 @@ export function bounds(m: Manifest, c: Config, allowed: string[] | null) {
   };
 }
 
-export function matrices(m: Manifest, c: Config, planner: string) {
-  const rows = m.plan.groups.map((g) => ({
-    group: g.id,
-    system: g.system,
-    runner: c.runners[g.system],
-    consumers: g.consumers,
-  }));
-  const systems = Array.from(new Set(rows.map((g) => g.system)))
-    .filter((s) => s !== planner)
-    .sort();
-  const bootstrap = systems.map((system) => ({
+type Worker = { group: string; consumers: string[]; cache?: string };
+function systemJobs(system: string, c: Config, bootstrap: boolean) {
+  return {
     system,
     runner: c.runners[system],
-  }));
-  const select = (kind: string, deps: boolean) =>
-    rows.filter((_, i) => {
-      const group = m.plan.groups[i];
-      return group.kind === kind && Boolean(group.needs.length) === deps;
-    });
-  const shared = select("shared", false);
-  if (shared.length !== m.plan.groups.filter((g) => g.kind === "shared").length)
-    throw new Error("A prerequisite requires another stage");
-  const stages = {
     bootstrap,
-    shared,
-    independent: select("package", false),
-    packages: select("package", true),
+    shared: { include: [] as Worker[] },
+    independent: { include: [] as Worker[] },
+    packages: { include: [] as Worker[] },
   };
-  const result: Record<string, boolean | { include: unknown[] }> = {};
-  for (const [key, include] of Object.entries(stages)) {
-    if (include.length > 256)
-      throw new Error("Too many jobs for GitHub matrix " + key);
-    result[key] = { include };
-    result["has-" + key] = include.length > 0;
+}
+
+export function matrices(m: Manifest, c: Config, planner: string) {
+  const { groups } = m.plan;
+  const owners = new Map(groups.map((g) => [g.id, g]));
+  const systems = [...new Set(groups.map((g) => g.system))].sort();
+  if (systems.length > 256)
+    throw new Error("Too many systems for a GitHub matrix");
+  const ready = new Map(
+    systems.map((s) => [s, systemJobs(s, c, s !== planner)]),
+  );
+  const dependent = new Map<string, ReturnType<typeof systemJobs>>();
+  for (const g of groups) {
+    if (g.kind === "shared" && g.needs.length)
+      throw new Error("A prerequisite requires another stage");
+    let jobs = ready.get(g.system)!;
+    const parents = g.needs.map((id) => {
+      const parent = owners.get(id);
+      if (parent?.kind !== "shared")
+        throw new Error("Invalid prerequisite group " + id);
+      return parent;
+    });
+    // A reusable workflow has its own needs graph. Only consumers spanning
+    // systems must join the producers outside those workflows.
+    if (parents.some((p) => p.system !== g.system)) {
+      if (!dependent.has(g.system))
+        dependent.set(g.system, systemJobs(g.system, c, false));
+      jobs = dependent.get(g.system)!;
+    }
+    const stage =
+      g.kind === "shared"
+        ? "shared"
+        : parents.length
+          ? "packages"
+          : "independent";
+    const row: Worker = { group: g.id, consumers: g.consumers };
+    if (parents.length)
+      row.cache =
+        parents.length === 1 ? g.needs[0] : "{" + g.needs.join(",") + "}";
+    if (jobs[stage].include.push(row) > 256)
+      throw new Error("Too many jobs for GitHub matrix " + stage);
   }
+  const result = {
+    systems: { include: [...ready.values()] },
+    "has-systems": ready.size > 0,
+    dependent: { include: [...dependent.values()] },
+    "has-dependent": dependent.size > 0,
+  };
   if (Buffer.byteLength(JSON.stringify(result), "utf16le") > 950000)
     throw new Error("Matrices exceed GitHub output budget");
   return result;

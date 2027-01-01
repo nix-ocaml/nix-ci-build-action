@@ -39,15 +39,26 @@ jobs:
           node <<'JS'
           const assert = require("node:assert/strict")
           const fs = require("node:fs")
-          const matrices = require("./plan/workflow-matrices.json")
-          assert.equal(matrices.shared.include.length, 1)
-          assert.equal(matrices.independent.include.length, 1)
-          assert.equal(matrices.packages.include.length, 2)
+          const { systems, dependent } = require("./plan/workflow-matrices.json")
+          assert.equal(dependent.include.length, 0)
+          const native = systems.include.find(r => r.system === "x86_64-linux")
+          assert.equal(native.bootstrap, false)
+          assert.equal(native.shared.include.length, 1)
+          assert.equal(native.packages.include.length, 2)
+          if (process.env.GITHUB_EVENT_NAME === "workflow_dispatch") {
+            const arm = systems.include.find(r => r.system === "aarch64-linux")
+            assert.equal(arm.bootstrap, true)
+            assert.equal(arm.independent.include.length, 1)
+          }
+          const rows = key => systems.include.flatMap(s => s[key].include)
+          assert.equal(rows("shared").length, 1)
+          assert.equal(rows("independent").length, 1)
+          assert.equal(rows("packages").length, 2)
           assert.equal(require("./aggregate/workflow-status.json").status, "success")
           const attempts = fs.readdirSync("reports").map(name => require("./reports/" + name + "/execution.json"))
           const current = group => attempts.find(a => a.groupId === group && a.status === "success")
-          const published = current(matrices.shared.include[0].group).published
+          const published = current(rows("shared")[0].group).published
           assert.equal(published.length, 2)
-          const imported = matrices.packages.include.flatMap(row => current(row.group).imported)
+          const imported = rows("packages").flatMap(row => current(row.group).imported)
           for (const path of published) assert.ok(imported.includes(path), "Missing import " + path)
           JS

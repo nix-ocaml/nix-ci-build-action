@@ -42,8 +42,12 @@ compiler targeting ARM can still run on x86_64 Linux. Defaults are
 `ubuntu-latest` for x86_64 Linux, `ubuntu-24.04-arm` for aarch64 Linux and
 `macos-latest` for aarch64 Darwin. A warm plan skips all worker jobs.
 
-GitHub starts independent packages alongside the prerequisite matrix.
-Consumers wait for that matrix to finish and check their own required paths.
+Each build system runs its own builder and worker matrices. The planner's
+system already has its builder, so its shared and independent jobs can
+start while other systems prepare theirs. Packages with local dependencies
+wait for their system's prerequisites. Only packages that need outputs from
+another system wait for the first round of system workflows to finish.
+Consumers download the signed caches of their own producers.
 If a prerequisite fails, unrelated work can still finish. The report job
 combines every available worker attempt. A failed stage or missing worker
 evidence fails the run, even when the HTML renders successfully.

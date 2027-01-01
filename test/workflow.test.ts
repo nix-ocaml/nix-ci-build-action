@@ -156,21 +156,27 @@ test("matrix follows actual systems and only consumers wait on prerequisites", (
   const m = graph();
   m.plan.groups[3].system = "aarch64-linux";
   const result = matrices(m, config, host);
-  assert.deepEqual(result.bootstrap, {
-    include: [{ system: "aarch64-linux", runner: "ubuntu-24.04-arm" }],
-  });
-  for (const [name, ids] of Object.entries({
-    shared: ["shared"],
-    packages: ["native", "cross"],
-    independent: ["extra"],
-  })) {
-    const matrix = result[name] as { include: { group: string }[] };
-    assert.deepEqual(
-      matrix.include.map((r) => r.group),
-      ids,
-    );
-    assert.equal(result["has-" + name], true);
-  }
+  const arm = result.systems.include.find((s) => s.system === "aarch64-linux")!;
+  const native = result.systems.include.find((s) => s.system === host)!;
+  assert.equal(arm.runner, "ubuntu-24.04-arm");
+  assert.equal(arm.bootstrap, true);
+  assert.deepEqual(
+    arm.independent.include.map((r) => r.group),
+    ["extra"],
+  );
+  assert.equal(native.bootstrap, false);
+  assert.deepEqual(
+    native.shared.include.map((r) => r.group),
+    ["shared"],
+  );
+  assert.deepEqual(
+    native.packages.include.map((r) => [r.group, r.cache]),
+    [
+      ["native", "shared"],
+      ["cross", "shared"],
+    ],
+  );
+  assert.equal(result["has-dependent"], false);
   m.plan.groups[0].system = "unknown-linux";
   assert.throws(() => bounds(m, config, null), /runner/);
   m.plan.groups = [];
@@ -179,6 +185,49 @@ test("matrix follows actual systems and only consumers wait on prerequisites", (
     Object.values(matrices(m, config, host)).filter((x) => x === true).length,
     0,
   );
+});
+
+test("a third system can build independently while a cross-system consumer waits for its inputs", () => {
+  const m = graph();
+  m.plan.groups[2].system = "aarch64-linux";
+  m.plan.groups[3].system = "aarch64-darwin";
+  const result = matrices(m, config, host);
+  assert.equal(result.systems.include.filter((s) => s.bootstrap).length, 2);
+  const groups = (system: (typeof result.systems.include)[number]) =>
+    [system.shared, system.independent, system.packages].flatMap((stage) =>
+      stage.include.map((r) => r.group),
+    );
+  assert.deepEqual(result.systems.include.flatMap(groups).sort(), [
+    "extra",
+    "native",
+    "shared",
+  ]);
+  assert.equal(result["has-dependent"], true);
+  assert.equal(result.dependent.include.length, 1);
+  const [after] = result.dependent.include;
+  assert.equal(after.system, "aarch64-linux");
+  assert.equal(after.bootstrap, false);
+  assert.deepEqual(groups(after), ["cross"]);
+  assert.equal(after.packages.include[0].cache, "shared");
+  m.plan.groups[1].needs.push("unknown");
+  assert.throws(() => matrices(m, config, host), /Invalid prerequisite/);
+});
+
+test("a system builds its tool once and downloads only the named caches", () => {
+  const m = graph();
+  for (const g of m.plan.groups) g.system = "aarch64-linux";
+  m.plan.groups[3].kind = "shared";
+  m.plan.groups[1].needs.push("extra");
+  const result = matrices(m, config, host);
+  assert.equal(result.systems.include.length, 1);
+  const [s] = result.systems.include;
+  assert.ok(s.bootstrap);
+  assert.deepEqual(
+    s.packages.include.map((g) => g.cache),
+    ["{shared,extra}", "shared"],
+  );
+  assert.equal(s.shared.include.length, 2);
+  assert.equal(result.dependent.include.length, 0);
 });
 
 test("ownership, cached sibling outputs and limits are checked before dispatch", () => {

@@ -1,0 +1,151 @@
+name: Build on one system
+on:
+  workflow_call:
+    inputs:
+      schedule:
+        type: string
+        required: true
+      prefix:
+        type: string
+        required: true
+      timeout:
+        type: number
+        required: true
+      artifacts:
+        type: boolean
+        required: true
+    secrets:
+      NIX_CACHE_SIGNING_KEY:
+        required: false
+      AWS_ACCESS_KEY_ID:
+        required: false
+      AWS_SECRET_ACCESS_KEY:
+        required: false
+      AWS_SESSION_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  NIX_CI_BUILD_RUN_ID: github:${{ github.repository }}:${{ github.run_id }}
+  NIX_CI_BUILD_ATTEMPT_ID: ${{ github.run_attempt }}
+
+jobs:
+  bootstrap:
+    name: Builder
+    if: fromJSON(inputs.schedule).bootstrap
+    runs-on: ${{ fromJSON(inputs.schedule).runner }}
+    timeout-minutes: 30
+    steps:
+      - &download-plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.prefix }}-plan
+          path: ${{ runner.temp }}/nix-ci/plan
+      - &config
+        name: Configure Nix and trust signed artifacts
+        uses: $/internal
+        id: config
+        with:
+          phase: configure
+      - &install
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: ${{ steps.config.outputs.nix-config }}
+      - name: Build and sign the matching builder
+        uses: $/internal
+        env:
+          BUILDER_SYSTEM: ${{ fromJSON(inputs.schedule).system }}
+        with:
+          phase: export
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.prefix }}-tool-${{ fromJSON(inputs.schedule).system }}
+          path: ${{ runner.temp }}/nix-ci/tool/
+          overwrite: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  shared:
+    name: Prerequisites / ${{ join(matrix.consumers, ', ') }}
+    needs: bootstrap
+    if: ${{ !cancelled() && needs.bootstrap.result != 'failure' && fromJSON(inputs.schedule).shared.include[0].group != '' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.schedule).shared }}
+    runs-on: ${{ fromJSON(inputs.schedule).runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    env: &worker-env
+      GROUP_ID: ${{ matrix.group }}
+    steps: &worker
+      - *download-plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.prefix }}-tool-${{ fromJSON(inputs.schedule).system }}
+          path: ${{ runner.temp }}/nix-ci/tool
+      - name: Download available signed prerequisites
+        if: matrix.cache && inputs.artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.prefix }}-cache-${{ matrix.cache }}
+          path: ${{ runner.temp }}/nix-ci/prerequisites
+      - *config
+      - *install
+      - name: Import the exact builder
+        uses: $/internal
+        with:
+          phase: import
+      - name: Import prerequisites and execute the group
+        uses: $/internal
+        with:
+          phase: execute
+        env:
+          NIX_CACHE_SIGNING_KEY: ${{ !inputs.artifacts && secrets.NIX_CACHE_SIGNING_KEY || '' }}
+          AWS_ACCESS_KEY_ID: ${{ !inputs.artifacts && secrets.AWS_ACCESS_KEY_ID || '' }}
+          AWS_SECRET_ACCESS_KEY: ${{ !inputs.artifacts && secrets.AWS_SECRET_ACCESS_KEY || '' }}
+          AWS_SESSION_TOKEN: ${{ !inputs.artifacts && secrets.AWS_SESSION_TOKEN || '' }}
+      - name: Publish the signed output cache
+        if: inputs.artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.prefix }}-${{ github.job == 'shared' && 'cache' || 'outputs' }}-${{ matrix.group }}
+          path: ${{ runner.temp }}/nix-ci/outputs/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      - name: Preserve this worker attempt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.prefix }}-worker-${{ matrix.group }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nix-ci/report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  independent:
+    name: Packages / ${{ join(matrix.consumers, ', ') }}
+    needs: bootstrap
+    if: ${{ !cancelled() && needs.bootstrap.result != 'failure' && fromJSON(inputs.schedule).independent.include[0].group != '' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.schedule).independent }}
+    runs-on: ${{ fromJSON(inputs.schedule).runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    env: *worker-env
+    steps: *worker
+
+  packages:
+    name: Packages / ${{ join(matrix.consumers, ', ') }}
+    needs: [bootstrap, shared]
+    # Unrelated groups can finish if one prerequisite fails.
+    if: ${{ !cancelled() && needs.bootstrap.result != 'failure' && fromJSON(inputs.schedule).packages.include[0].group != '' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.schedule).packages }}
+    runs-on: ${{ fromJSON(inputs.schedule).runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    env: *worker-env
+    steps: *worker
