@@ -162,10 +162,10 @@ jobs:
         with:
           phase: execute
         env:
-          NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          NIX_CACHE_SIGNING_KEY: ${{ needs.plan.outputs.artifacts == 'false' && secrets.NIX_CACHE_SIGNING_KEY || '' }}
+          AWS_ACCESS_KEY_ID: ${{ needs.plan.outputs.artifacts == 'false' && secrets.AWS_ACCESS_KEY_ID || '' }}
+          AWS_SECRET_ACCESS_KEY: ${{ needs.plan.outputs.artifacts == 'false' && secrets.AWS_SECRET_ACCESS_KEY || '' }}
+          AWS_SESSION_TOKEN: ${{ needs.plan.outputs.artifacts == 'false' && secrets.AWS_SESSION_TOKEN || '' }}
       - name: Publish the signed output cache
         if: needs.plan.outputs.artifacts == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

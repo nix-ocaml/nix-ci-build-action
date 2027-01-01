@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
+  mkdirSync,
   rmSync,
   writeFileSync,
   existsSync,
@@ -15,6 +16,7 @@ import { normalize, nixSettings, parseSets } from "../src/config.ts";
 import { bounds, manifest, matrices, measure, verify } from "../src/plan.ts";
 import {
   artifactKey,
+  artifactCaches,
   signed,
   withKey,
   withArtifact,
@@ -295,4 +297,22 @@ test("bundled action emits configuration with no signing key in the evidence", (
     JSON.parse(saved).sets.map((s: { id: string }) => s.id),
     ["one", "two"],
   );
+});
+
+test("artifact downloads handle zero, one and several shared producers", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "prerequisites-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.deepEqual(artifactCaches(dir), []);
+  const key = "demo:" + Buffer.alloc(32).toString("base64");
+  for (const name of ["first", "second"]) {
+    const cache = join(dir, name);
+    mkdirSync(join(cache, "store"), { recursive: true });
+    writeFileSync(join(cache, "public-key"), key);
+    assert.deepEqual(artifactCaches(cache), [cache]);
+    assert.equal(artifactKey(artifactCaches(cache)[0]), key);
+  }
+  assert.deepEqual(artifactCaches(dir).sort(), [
+    join(dir, "first"),
+    join(dir, "second"),
+  ]);
 });

@@ -92,9 +92,11 @@ export async function nix(...args: string[]) {
   return capture(args);
 }
 
-export function artifactCaches() {
-  const dir = join(root, "prerequisites");
+export function artifactCaches(dir = join(root, "prerequisites")) {
   if (!existsSync(dir)) return [];
+  // download-artifact extracts a single match directly into the target.
+  // Multiple matches each have an artifact-named subdirectory.
+  if (existsSync(join(dir, "public-key"))) return [dir];
   return readdirSync(dir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => join(dir, d.name));
