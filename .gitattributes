@@ -1,1 +1,3 @@
 internal/dist/** linguist-generated=true
+internal/dist/index.cjs whitespace=-blank-at-eol
+internal/proto/** linguist-generated=true
