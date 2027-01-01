@@ -13,7 +13,7 @@
   "dependencies": {
     "@actions/core": "3.0.1",
     "@actions/exec": "3.0.0",
-    "@nix-ocaml/nix-ci-reporter": "https://codeload.github.com/nix-ocaml/nix-ci-build/tar.gz/0dab23112de0e697800af6f47e0258d959b8cc68",
+    "@nix-ocaml/nix-ci-reporter": "https://codeload.github.com/nix-ocaml/nix-ci-build/tar.gz/185352f8349f61b715097ee137825792fbb3589e",
     "zod": "4.6.7"
   },
   "devDependencies": {

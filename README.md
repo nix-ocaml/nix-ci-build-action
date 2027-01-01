@@ -59,7 +59,7 @@ job. Artifacts are retained for 14 days, subject to repository policy.
 
 ## Connected dashboard
 
-The [dashboard](https://github.com/nix-ocaml/nix-ci-build/blob/live-build-visualizer/docs/live-reporting.md)
+The [dashboard](https://github.com/nix-ocaml/nix-ci-build/blob/master/docs/live-reporting.md)
 can follow GitHub jobs and import the combined report through a connected
 GitHub App. This needs no change to the calling workflow.
 

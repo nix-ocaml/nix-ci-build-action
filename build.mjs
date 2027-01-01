@@ -12,6 +12,7 @@ await build({
   outfile: "internal/dist/index.cjs",
   bundle: true, platform: "node", target: "node24", format: "cjs",
   minify: true, legalComments: "linked",
-  define: { "import.meta.url": "actionUrl" },
+  // The reporter is a library here, even when the action is the entry point.
+  define: { "import.meta.url": "actionUrl", "import.meta.main": "false" },
   banner: { js: 'const actionUrl = require("node:url").pathToFileURL(__filename).href;' },
 });
