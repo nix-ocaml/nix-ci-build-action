@@ -13,22 +13,14 @@ outputs:
     description: Public Nix configuration
   timeout:
     description: Per-worker timeout in minutes
-  bootstrap:
-    description: bootstrap matrix
-  has-bootstrap:
-    description: Whether the bootstrap matrix contains jobs
-  independent:
-    description: independent matrix
-  has-independent:
-    description: Whether the independent matrix contains jobs
-  shared:
-    description: shared matrix
-  has-shared:
-    description: Whether the shared matrix contains jobs
-  packages:
-    description: packages matrix
-  has-packages:
-    description: Whether the packages matrix contains jobs
+  systems:
+    description: One reusable workflow per build system
+  has-systems:
+    description: Whether there are any groups to build
+  dependent:
+    description: Consumers that need outputs from other build systems
+  has-dependent:
+    description: Whether there are cross-system dependencies
 runs:
   using: node24
   main: dist/index.cjs
