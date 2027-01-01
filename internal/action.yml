@@ -1,0 +1,34 @@
+name: Internal nix-ci-build workflow adapter
+description: Implements the steps of the reusable distributed workflow
+inputs:
+  phase:
+    description: Internal job phase
+    required: true
+outputs:
+  prefix:
+    description: Unique artifact namespace for this plan
+  artifacts:
+    description: Exchange outputs through Actions artifacts
+  nix-config:
+    description: Public Nix configuration
+  timeout:
+    description: Per-worker timeout in minutes
+  bootstrap:
+    description: bootstrap matrix
+  has-bootstrap:
+    description: Whether the bootstrap matrix contains jobs
+  independent:
+    description: independent matrix
+  has-independent:
+    description: Whether the independent matrix contains jobs
+  shared:
+    description: shared matrix
+  has-shared:
+    description: Whether the shared matrix contains jobs
+  packages:
+    description: packages matrix
+  has-packages:
+    description: Whether the packages matrix contains jobs
+runs:
+  using: node24
+  main: dist/index.cjs

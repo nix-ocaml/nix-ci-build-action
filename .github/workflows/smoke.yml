@@ -1,0 +1,26 @@
+name: Distributed smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/build.yml
+    with:
+      sets: |
+        .#checks.x86_64-linux.first
+        .#checks.x86_64-linux.second
+        .#checks.x86_64-linux.independent
+  verify:
+    needs: packages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the combined report link
+        env:
+          REPORT_URL: ${{ needs.packages.outputs.report-url }}
+        run: test -n "$REPORT_URL"

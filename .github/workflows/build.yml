@@ -1,0 +1,259 @@
+name: Distributed Nix build
+on:
+  workflow_call:
+    inputs:
+      sets:
+        description: One flake reference per line, or the path to a JSON configuration in the caller
+        required: true
+        type: string
+    secrets:
+      NIX_CACHE_SIGNING_KEY:
+        required: false
+      AWS_ACCESS_KEY_ID:
+        required: false
+      AWS_SECRET_ACCESS_KEY:
+        required: false
+      AWS_SESSION_TOKEN:
+        required: false
+    outputs:
+      report-url:
+        description: Combined HTML and JSON report with logs
+        value: ${{ jobs.report.outputs.url }}
+
+permissions:
+  contents: read
+
+env:
+  NIX_CI_BUILD_RUN_ID: github:${{ github.repository }}:${{ github.run_id }}
+  NIX_CI_BUILD_ATTEMPT_ID: ${{ github.run_attempt }}
+
+jobs:
+  plan:
+    name: Plan package sets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      prefix: ${{ steps.config.outputs.prefix }}
+      timeout: ${{ steps.config.outputs.timeout }}
+      artifacts: ${{ steps.config.outputs.artifacts }}
+      bootstrap: ${{ steps.plan.outputs.bootstrap }}
+      has-bootstrap: ${{ steps.plan.outputs.has-bootstrap }}
+      shared: ${{ steps.plan.outputs.shared }}
+      has-shared: ${{ steps.plan.outputs.has-shared }}
+      independent: ${{ steps.plan.outputs.independent }}
+      has-independent: ${{ steps.plan.outputs.has-independent }}
+      packages: ${{ steps.plan.outputs.packages }}
+      has-packages: ${{ steps.plan.outputs.has-packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve caller package sets
+        uses: $/internal
+        id: config
+        with:
+          phase: configure
+        env:
+          PACKAGE_SETS: ${{ inputs.sets }}
+          NIX_CI_CACHE: ${{ vars.NIX_CI_CACHE }}
+      - &install
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: ${{ steps.config.outputs.nix-config }}
+      - name: Build and sign the pinned builder
+        uses: $/internal
+        with:
+          phase: export
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.config.outputs.prefix }}-tool-x86_64-linux
+          path: ${{ runner.temp }}/nix-ci/tool/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Evaluate sets and validate ownership
+        id: plan
+        uses: $/internal
+        with:
+          phase: plan
+      - name: Publish planning details
+        if: always()
+        shell: bash
+        run: |
+          summary="$RUNNER_TEMP/nix-ci/plan/summary.md"
+          if [[ -f "$summary" ]]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.config.outcome == 'success'
+        with:
+          name: ${{ steps.config.outputs.prefix }}-plan
+          path: ${{ runner.temp }}/nix-ci/plan/
+          if-no-files-found: error
+          retention-days: 14
+
+  bootstrap:
+    name: Builder / ${{ matrix.system }}
+    needs: plan
+    if: needs.plan.outputs.has-bootstrap == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.bootstrap) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - &download-plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.plan.outputs.prefix }}-plan
+          path: ${{ runner.temp }}/nix-ci/plan
+      - &config
+        name: Configure Nix and trust signed artifacts
+        uses: $/internal
+        id: config
+        with:
+          phase: configure
+      - *install
+      - name: Build and sign the matching builder
+        uses: $/internal
+        env:
+          BUILDER_SYSTEM: ${{ matrix.system }}
+        with:
+          phase: export
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.plan.outputs.prefix }}-tool-${{ matrix.system }}
+          path: ${{ runner.temp }}/nix-ci/tool/
+          overwrite: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  shared:
+    name: Prerequisites / ${{ join(matrix.consumers, ', ') }}
+    needs: [plan, bootstrap]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has-shared == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.shared) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout) }}
+    env: &worker-env
+      GROUP_ID: ${{ matrix.group }}
+    steps: &worker
+      - *download-plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.plan.outputs.prefix }}-tool-${{ matrix.system }}
+          path: ${{ runner.temp }}/nix-ci/tool
+      - name: Download available signed prerequisites
+        if: github.job == 'packages' && needs.plan.outputs.artifacts == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ needs.plan.outputs.prefix }}-cache-*
+          path: ${{ runner.temp }}/nix-ci/prerequisites
+      - *config
+      - *install
+      - &import
+        name: Import the exact builder
+        uses: $/internal
+        with:
+          phase: import
+      - name: Import prerequisites and execute the group
+        uses: $/internal
+        with:
+          phase: execute
+        env:
+          NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      - name: Publish the signed output cache
+        if: needs.plan.outputs.artifacts == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.plan.outputs.prefix }}-${{ github.job == 'shared' && 'cache' || 'outputs' }}-${{ matrix.group }}
+          path: ${{ runner.temp }}/nix-ci/outputs/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      - name: Preserve this worker attempt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.plan.outputs.prefix }}-worker-${{ matrix.group }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nix-ci/report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  independent:
+    name: Packages / ${{ join(matrix.consumers, ', ') }}
+    needs: [plan, bootstrap]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has-independent == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.independent) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout) }}
+    env: *worker-env
+    steps: *worker
+
+  packages:
+    name: Packages / ${{ join(matrix.consumers, ', ') }}
+    needs: [plan, bootstrap, shared]
+    # Unrelated groups can finish if one prerequisite fails.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has-packages == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.packages) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.timeout) }}
+    env: *worker-env
+    steps: *worker
+
+  report:
+    name: Combined build report
+    needs: [plan, bootstrap, independent, shared, packages]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      url: ${{ steps.artifact.outputs.artifact-url }}
+    steps:
+      - *download-plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.plan.outputs.prefix }}-tool-x86_64-linux
+          path: ${{ runner.temp }}/nix-ci/tool
+      - *config
+      - *install
+      - *import
+      - name: Collect all worker attempts for this plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ needs.plan.outputs.prefix }}-worker-*
+          path: ${{ runner.temp }}/nix-ci/reports
+      - name: Combine observed work and workflow outcomes
+        uses: $/internal
+        with:
+          phase: report
+        env:
+          STAGE_RESULTS: |
+            {"bootstrap":"${{ needs.bootstrap.result }}","shared":"${{ needs.shared.result }}","independent":"${{ needs.independent.result }}","packages":"${{ needs.packages.result }}"}
+      - name: Save reports and evidence
+        id: artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.plan.outputs.prefix }}-report-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/nix-ci/aggregate/
+            ${{ runner.temp }}/nix-ci/reports/
+            ${{ runner.temp }}/nix-ci/plan/*.json
+            ${{ runner.temp }}/nix-ci/plan/summary.md
+          retention-days: 14
+      - name: Link the report
+        if: always() && steps.artifact.outputs.artifact-url != ''
+        shell: bash
+        env:
+          REPORT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: printf '\n[Download the combined build report](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"

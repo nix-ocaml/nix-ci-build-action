@@ -1,0 +1,24 @@
+{
+  "name": "nix-ci-build-action",
+  "private": true,
+  "type": "module",
+  "description": "GitHub Actions adapter for distributed nix-ci-build plans",
+  "license": "BSD-3-Clause",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node24 --format=cjs --minify --legal-comments=linked --outfile=internal/dist/index.cjs",
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "format": "prettier --write src test/*.ts"
+  },
+  "dependencies": {
+    "@actions/core": "3.0.1",
+    "@actions/exec": "3.0.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "prettier": "3.8.1",
+    "typescript": "7.1.2"
+  }
+}
