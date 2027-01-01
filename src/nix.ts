@@ -82,6 +82,7 @@ export async function run(
       command,
       args,
       commandEnv: env,
+      finalFlushMs: 20_000,
       endpoint: process.env.NIX_CI_LIVE_ENDPOINT,
       reportUrl: process.env.NIX_CI_LIVE_URL,
       warning: core.warning,

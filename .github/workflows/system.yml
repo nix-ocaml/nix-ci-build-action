@@ -93,6 +93,7 @@ jobs:
       - *config
       - *install
       - name: Import the exact builder
+        id: builder
         uses: $/internal
         with:
           phase: import
@@ -100,14 +101,22 @@ jobs:
         uses: $/internal
         with:
           phase: execute
-        env:
+        env: &worker-credentials
           NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
-          NIX_CI_LIVE_ENDPOINT: ${{ vars.NIX_CI_LIVE_ENDPOINT }}
+          NIX_CI_LIVE_ENDPOINT: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && vars.NIX_CI_LIVE_ENDPOINT || '' }}
           NIX_CI_LIVE_URL: ${{ vars.NIX_CI_LIVE_URL }}
           NIX_CACHE_SIGNING_KEY: ${{ !inputs.artifacts && secrets.NIX_CACHE_SIGNING_KEY || '' }}
           AWS_ACCESS_KEY_ID: ${{ !inputs.artifacts && secrets.AWS_ACCESS_KEY_ID || '' }}
           AWS_SECRET_ACCESS_KEY: ${{ !inputs.artifacts && secrets.AWS_SECRET_ACCESS_KEY || '' }}
           AWS_SESSION_TOKEN: ${{ !inputs.artifacts && secrets.AWS_SESSION_TOKEN || '' }}
+      - name: Finish queued cache uploads
+        if: ${{ cancelled() && !inputs.artifacts && steps.builder.outcome == 'success' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: $/internal
+        with:
+          phase: finish-uploads
+        env: *worker-credentials
       - name: Publish the signed output cache
         if: inputs.artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

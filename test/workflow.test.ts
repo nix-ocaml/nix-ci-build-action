@@ -365,3 +365,95 @@ test("artifact downloads handle zero, one and several shared producers", (t) => 
     join(dir, "second"),
   ]);
 });
+
+test("fork PRs retain read caches and exchange outputs as artifacts", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "workflow-fork-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cache = {
+    read: ["https://read.example"],
+    write: "s3://write?region=auto",
+    publicKeys: ["demo:" + Buffer.alloc(32).toString("base64")],
+  };
+  const result = spawnSync(process.execPath, ["internal/dist/index.cjs"], {
+    env: {
+      RUNNER_TEMP: dir,
+      FORK_PULL_REQUEST: "true",
+      INPUT_PHASE: "configure",
+      PACKAGE_SETS: ".#one",
+      NIX_CI_CACHE: JSON.stringify(cache),
+    },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /name=artifacts::true/);
+  const saved = JSON.parse(text(join(dir, "nix-ci/plan/workflow-config.json")));
+  assert.deepEqual(saved.cache, {
+    read: cache.read,
+    publicKeys: cache.publicKeys,
+  });
+});
+
+test("cancelled workers resume the existing report with a fresh signing file", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "workflow-cancel-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, "nix-ci");
+  const report = join(root, "report");
+  const finish = (secret?: string) =>
+    spawnSync(process.execPath, ["internal/dist/index.cjs"], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        NIX_CONFIG: process.env.NIX_CONFIG,
+        RUNNER_TEMP: dir,
+        INPUT_PHASE: "finish-uploads",
+        NIX_CACHE_SIGNING_KEY: secret,
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: "do-not-forward",
+      },
+      encoding: "utf8",
+    });
+  assert.equal(finish().status, 0);
+  for (const d of ["report", "plan", "tool", "bin"])
+    mkdirSync(join(root, d), { recursive: true });
+  const dest = "s3://cache?region=auto";
+  writeFileSync(join(root, "tool/path"), root);
+  writeFileSync(join(report, "events.jsonl"), '{"type":"plan"}\n');
+  writeFileSync(
+    join(root, "bin/nix-ci-build"),
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+if (process.env.NIX_CACHE_SIGNING_KEY || process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) process.exit(1);
+const args = process.argv.slice(2);
+const destination = new URL(args.pop());
+const key = destination.searchParams.get("secret-key");
+if ((fs.statSync(key).mode & 0o777) !== 0o600) process.exit(1);
+destination.searchParams.delete("secret-key");
+fs.writeFileSync(process.env.RUNNER_TEMP + "/args", JSON.stringify([args, destination.href, key]));
+`,
+    { mode: 0o755 },
+  );
+  await withKey(undefined, undefined, async (file, publicKey) => {
+    writeFileSync(
+      join(root, "plan/workflow-config.json"),
+      JSON.stringify({
+        ...config,
+        cache: {
+          read: ["https://read.example"],
+          write: dest,
+          publicKeys: [publicKey],
+        },
+      }),
+    );
+    const result = finish(text(file));
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const [args, uri, keyFile] = JSON.parse(text(join(dir, "args")));
+    assert.deepEqual(args, [
+      "finish-uploads",
+      "--report-dir",
+      report,
+      "--copy-to",
+    ]);
+    assert.equal(uri, dest);
+    assert.notEqual(keyFile, file);
+    assert.equal(existsSync(keyFile), false);
+  });
+});
