@@ -217,19 +217,27 @@ async function execute(c: Config) {
   if (entry.system !== text(join(tool, "system")))
     throw new Error("Group assigned to wrong host");
   const imports = artifactCaches().map((dir) => url(join(dir, "store")));
-  const work = async (dest: string, local?: string) => {
+  const work = async (
+    dest: string,
+    local?: string,
+    verificationKey?: string,
+  ) => {
     const sources = [...imports, ...(local ? [local] : []), ...c.cache.read];
-    await run(builder(), [
-      "--execute-plan",
-      plan,
-      "--group",
-      entry.id,
-      "--copy-to",
-      dest,
-      "--report-dir",
-      report,
-      ...reads(sources),
-    ]);
+    await run(
+      builder(),
+      [
+        "--execute-plan",
+        plan,
+        "--group",
+        entry.id,
+        "--copy-to",
+        dest,
+        "--report-dir",
+        report,
+        ...reads(sources),
+      ],
+      verificationKey,
+    );
   };
   const destination = c.cache.write;
   if (destination)

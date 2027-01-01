@@ -15,7 +15,7 @@ jobs:
       sets: |
         .#checks.x86_64-linux.first
         .#checks.x86_64-linux.second
-        .#checks.x86_64-linux.independent
+        .#checks.${{ github.event_name == 'workflow_dispatch' && 'aarch64-linux' || 'x86_64-linux' }}.independent
   verify:
     needs: packages
     runs-on: ubuntu-latest
@@ -23,4 +23,31 @@ jobs:
       - name: Check the combined report link
         env:
           REPORT_URL: ${{ needs.packages.outputs.report-url }}
-        run: test -n "$REPORT_URL"
+        id: report
+        run: |
+          test -n "$REPORT_URL"
+          echo "id=${REPORT_URL##*/}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.report.outputs.id }}
+          path: evidence
+          merge-multiple: true
+      - name: Verify one producer, one independent package and two consumers
+        working-directory: evidence
+        shell: bash
+        run: |
+          node <<'JS'
+          const assert = require("node:assert/strict")
+          const fs = require("node:fs")
+          const matrices = require("./plan/workflow-matrices.json")
+          assert.equal(matrices.shared.include.length, 1)
+          assert.equal(matrices.independent.include.length, 1)
+          assert.equal(matrices.packages.include.length, 2)
+          assert.equal(require("./aggregate/workflow-status.json").status, "success")
+          const attempts = fs.readdirSync("reports").map(name => require("./reports/" + name + "/execution.json"))
+          const current = group => attempts.find(a => a.groupId === group && a.status === "success")
+          const published = current(matrices.shared.include[0].group).published
+          assert.equal(published.length, 2)
+          const imported = matrices.packages.include.flatMap(row => current(row.group).imported)
+          for (const path of published) assert.ok(imported.includes(path), "Missing import " + path)
+          JS

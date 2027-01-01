@@ -47,9 +47,22 @@ function childEnv() {
     delete env[key];
   return env as Record<string, string>;
 }
-export async function run(command: string, args: string[]) {
+export async function run(
+  command: string,
+  args: string[],
+  verificationKey?: string,
+) {
+  const env = childEnv();
+  // The producer verifies its own file cache before publishing it. Its
+  // public key was generated after the runner installed Nix.
+  if (verificationKey)
+    env.NIX_CONFIG =
+      (env.NIX_CONFIG ?? "") +
+      "\nextra-trusted-public-keys = " +
+      publicKey.parse(verificationKey) +
+      "\n";
   await exec(command, args, {
-    env: childEnv(),
+    env,
     silent: true,
     listeners: {
       stdout: (b) => process.stdout.write(b),
@@ -64,6 +77,10 @@ async function capture(args: string[], input?: Buffer, optional = false) {
     env: childEnv(),
     input,
     ignoreReturnCode: true,
+    listeners:
+      args[0] === "build"
+        ? { stderr: (b) => process.stderr.write(b) }
+        : undefined,
   });
   if (result.exitCode && !optional)
     throw new Error(
@@ -137,7 +154,7 @@ export function signed(uri: string, path: string) {
 
 export async function withArtifact(
   dir: string,
-  fn: (dest: string, read: string) => Promise<void>,
+  fn: (dest: string, read: string, publicKey: string) => Promise<void>,
 ) {
   const store = join(dir, "store");
   mkdirSync(store, { recursive: true });
@@ -147,7 +164,7 @@ export async function withArtifact(
   );
   await withKey(undefined, undefined, async (path, key) => {
     writeFileSync(join(dir, "public-key"), key + "\n");
-    await fn(signed(url(store) + "?compression=zstd", path), url(store));
+    await fn(signed(url(store) + "?compression=zstd", path), url(store), key);
   });
 }
 
