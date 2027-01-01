@@ -26,5 +26,37 @@ jobs:
       - name: Verify the checked-in action bundle
         run: |
           npm run build
-          git diff --exit-code -- internal/dist
+          git diff --exit-code -- internal/dist internal/proto
       - run: npm test
+
+  reporting:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROOF: node_modules/@nix-ocaml/nix-ci-reporter/live/gha-smoke.mjs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Start a loopback collector
+        id: collector
+        run: |
+          node "$PROOF" serve > "$RUNNER_TEMP/collector.log" 2>&1 &
+          node "$PROOF" wait
+      - name: Check the bundled planner with GitHub OIDC
+        env:
+          NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
+          NIX_CI_LIVE_ENDPOINT: ${{ steps.collector.outputs.endpoint }}
+          NIX_CI_LIVE_URL: ${{ steps.collector.outputs.report-url }}
+        run: |
+          bash test/live.sh
+          node "$PROOF" verify

@@ -58,6 +58,24 @@ const builder = () => join(text(join(tool, "path")), "bin", "nix-ci-build");
 const reason = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+function invocation(
+  dir: string,
+  name: string,
+  system: string,
+  matrix: Record<string, unknown> = {},
+) {
+  const invocationId = randomUUID();
+  const metadata = { invocationId, name, system, matrix };
+  write(dir, "workflow-job.json", {
+    ...identity(),
+    ...metadata,
+    checkRunId: process.env.NIX_CI_CHECK_RUN_ID,
+    repositoryId: process.env.GITHUB_REPOSITORY_ID,
+    job: process.env.GITHUB_JOB,
+  });
+  return metadata;
+}
+
 function configure() {
   const input = process.env.PACKAGE_SETS;
   let config: Config;
@@ -160,13 +178,18 @@ async function planSets(c: Config) {
   const evidence: Record<string, unknown> = { status: "failed" };
   write(plan, "sets.json", { sets: c.sets, runners: c.runners });
   try {
-    await run(builder(), [
-      "--plan-sets",
-      join(plan, "sets.json"),
-      "--report-dir",
-      plan,
-      ...reads(c.cache.read),
-    ]);
+    await run(
+      builder(),
+      [
+        "--plan-sets",
+        join(plan, "sets.json"),
+        "--report-dir",
+        plan,
+        ...reads(c.cache.read),
+      ],
+      undefined,
+      invocation(plan, "Plan package sets", "x86_64-linux"),
+    );
     const m = getManifest();
     const checked = bounds(m, c, await resolveAllowed(c));
     Object.assign(evidence, checked);
@@ -237,6 +260,18 @@ async function execute(c: Config) {
         ...reads(sources),
       ],
       verificationKey,
+      invocation(
+        report,
+        (entry.kind === "shared" ? "Prerequisites" : "Packages") +
+          " / " +
+          entry.consumers.join(", "),
+        entry.system,
+        {
+          group: entry.id,
+          system: entry.system,
+          runner: c.runners[entry.system],
+        },
+      ),
     );
   };
   const destination = c.cache.write;

@@ -43,6 +43,10 @@ function childEnv() {
     "NIX_CACHE_SIGNING_KEY",
     "INPUT_SETS",
     "NIX_CI_CACHE",
+    "ACTIONS_ID_TOKEN_REQUEST_URL",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "NIX_CI_LIVE_ENDPOINT",
+    "NIX_CI_LIVE_URL",
   ])
     delete env[key];
   return env as Record<string, string>;
@@ -51,6 +55,12 @@ export async function run(
   command: string,
   args: string[],
   verificationKey?: string,
+  live?: {
+    name: string;
+    system: string;
+    matrix: Record<string, unknown>;
+    invocationId: string;
+  },
 ) {
   const env = childEnv();
   // The producer verifies its own file cache before publishing it. Its
@@ -61,6 +71,29 @@ export async function run(
       "\nextra-trusted-public-keys = " +
       publicKey.parse(verificationKey) +
       "\n";
+  if (
+    live &&
+    process.env.NIX_CI_LIVE_ENDPOINT &&
+    process.env.ACTIONS_ID_TOKEN_REQUEST_URL
+  ) {
+    const { runWrapped } = await import("@nix-ocaml/nix-ci-reporter");
+    const result = await runWrapped({
+      ...live,
+      command,
+      args,
+      commandEnv: env,
+      endpoint: process.env.NIX_CI_LIVE_ENDPOINT,
+      reportUrl: process.env.NIX_CI_LIVE_URL,
+      warning: core.warning,
+    });
+    if (result.exitCode)
+      throw new Error("nix-ci-build exited with " + result.exitCode);
+    return;
+  }
+  if (live && process.env.NIX_CI_LIVE_ENDPOINT)
+    core.warning(
+      "Live reporting needs id-token: write. Continuing with artifacts.",
+    );
   await exec(command, args, {
     env,
     silent: true,

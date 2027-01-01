@@ -57,6 +57,28 @@ worker timings, cache activity and logs. Use
 `${{ needs.packages.outputs.report-url }}` to link the report from a later
 job. Artifacts are retained for 14 days, subject to repository policy.
 
+## Connected dashboard
+
+The [dashboard](https://github.com/nix-ocaml/nix-ci-build/blob/live-build-visualizer/docs/live-reporting.md)
+can follow GitHub jobs and import the combined report through a connected
+GitHub App. This needs no change to the calling workflow.
+
+For live package progress, set the repository variable `NIX_CI_LIVE_ENDPOINT`
+to your trusted collector's HTTPS gRPC origin. Optionally set `NIX_CI_LIVE_URL`
+to its browser origin. Give the calling job the following permissions.
+
+```yaml
+    permissions:
+      contents: read
+      id-token: write
+```
+
+The planner and workers inherit the caller's permissions. GitHub OIDC
+authenticates each invocation. The action streams structured data, keeps
+unacknowledged events in the job's artifact and preserves the builder's
+exit status if the collector is down. Without the endpoint or token
+permission, runs use artifacts only. Use `contents: read` for those jobs.
+
 ## Cache choices
 
 The default is useful for trying the workflow or running PRs without

@@ -24,15 +24,14 @@ on:
       AWS_SESSION_TOKEN:
         required: false
 
-permissions:
-  contents: read
-
 env:
   NIX_CI_BUILD_RUN_ID: github:${{ github.repository }}:${{ github.run_id }}
   NIX_CI_BUILD_ATTEMPT_ID: ${{ github.run_attempt }}
 
 jobs:
   bootstrap:
+    permissions:
+      contents: read
     name: Builder
     if: fromJSON(inputs.schedule).bootstrap
     runs-on: ${{ fromJSON(inputs.schedule).runner }}
@@ -102,6 +101,9 @@ jobs:
         with:
           phase: execute
         env:
+          NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
+          NIX_CI_LIVE_ENDPOINT: ${{ vars.NIX_CI_LIVE_ENDPOINT }}
+          NIX_CI_LIVE_URL: ${{ vars.NIX_CI_LIVE_URL }}
           NIX_CACHE_SIGNING_KEY: ${{ !inputs.artifacts && secrets.NIX_CACHE_SIGNING_KEY || '' }}
           AWS_ACCESS_KEY_ID: ${{ !inputs.artifacts && secrets.AWS_ACCESS_KEY_ID || '' }}
           AWS_SECRET_ACCESS_KEY: ${{ !inputs.artifacts && secrets.AWS_SECRET_ACCESS_KEY || '' }}

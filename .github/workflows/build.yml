@@ -20,9 +20,6 @@ on:
         description: Combined HTML and JSON report with logs
         value: ${{ jobs.report.outputs.url }}
 
-permissions:
-  contents: read
-
 env:
   NIX_CI_BUILD_RUN_ID: github:${{ github.repository }}:${{ github.run_id }}
   NIX_CI_BUILD_ATTEMPT_ID: ${{ github.run_attempt }}
@@ -72,6 +69,10 @@ jobs:
         uses: $/internal
         with:
           phase: plan
+        env:
+          NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
+          NIX_CI_LIVE_ENDPOINT: ${{ vars.NIX_CI_LIVE_ENDPOINT }}
+          NIX_CI_LIVE_URL: ${{ vars.NIX_CI_LIVE_URL }}
       - name: Publish planning details
         if: always()
         shell: bash
@@ -117,6 +118,8 @@ jobs:
     secrets: *publish-secrets
 
   report:
+    permissions:
+      contents: read
     name: Combined build report
     needs: [plan, systems, dependent]
     if: always() && needs.plan.result == 'success'

@@ -5,7 +5,7 @@
   "description": "GitHub Actions adapter for distributed nix-ci-build plans",
   "license": "BSD-3-Clause",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --target=node24 --format=cjs --minify --legal-comments=linked --outfile=internal/dist/index.cjs",
+    "build": "node build.mjs",
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "format": "prettier --write src test/*.ts"
@@ -13,11 +13,13 @@
   "dependencies": {
     "@actions/core": "3.0.1",
     "@actions/exec": "3.0.0",
+    "@nix-ocaml/nix-ci-reporter": "https://codeload.github.com/nix-ocaml/nix-ci-build/tar.gz/0dab23112de0e697800af6f47e0258d959b8cc68",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
     "esbuild": "0.28.2",
+    "jose": "6.2.17",
     "prettier": "3.8.1",
     "typescript": "7.1.2"
   }
