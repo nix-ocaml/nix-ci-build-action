@@ -37,7 +37,6 @@ jobs:
       contents: read
       id-token: write
     env:
-      NIX_CI_LIVE_LOGS: '1'
       PROOF: node_modules/@nix-ocaml/nix-ci-reporter/live/gha-smoke.mjs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,7 +56,6 @@ jobs:
         env:
           NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
           NIX_CI_LIVE_ENDPOINT: ${{ steps.collector.outputs.endpoint }}
-          NIX_CI_LIVE_URL: ${{ steps.collector.outputs.report-url }}
         run: |
           bash test/live.sh
           node "$PROOF" verify

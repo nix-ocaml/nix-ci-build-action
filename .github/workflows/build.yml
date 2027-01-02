@@ -73,7 +73,6 @@ jobs:
         env:
           NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
           NIX_CI_LIVE_ENDPOINT: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && vars.NIX_CI_LIVE_ENDPOINT || '' }}
-          NIX_CI_LIVE_URL: ${{ vars.NIX_CI_LIVE_URL }}
       - name: Publish planning details
         if: always()
         shell: bash
