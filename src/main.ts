@@ -43,7 +43,7 @@ import {
 } from "./nix.ts";
 
 // The public workflow pin selects both this adapter and the exact builder.
-const revision = "c35fe72bb4d9905dca5945a0c928102b494407c6";
+const revision = "7feb6777c5620f32456073d100250ea3e9ff598a";
 const group = process.env.GROUP_ID;
 const stamp = () => Date.now() / 1000;
 const identity = () => ({
@@ -81,6 +81,8 @@ function configure() {
   let config: Config;
   if (input !== undefined) {
     config = parseSets(input, process.env.NIX_CI_CACHE);
+    // Fork pull requests can read public caches but cannot publish to them.
+    if (process.env.FORK_PULL_REQUEST === "true") delete config.cache.write;
     write(plan, "workflow-config.json", config);
     core.setOutput("prefix", "nix-ci-" + randomUUID());
     core.setOutput("timeout", config.timeoutMinutes);
@@ -274,14 +276,33 @@ async function execute(c: Config) {
       ),
     );
   };
-  const destination = c.cache.write;
-  if (destination)
-    await withKey(
-      process.env.NIX_CACHE_SIGNING_KEY,
-      c.cache.publicKeys,
-      (key) => work(signed(destination, key)),
-    );
+  if (c.cache.write) await publish(c, work);
   else await withArtifact(outputs, work);
+}
+
+async function publish(
+  c: Config,
+  work: (destination: string) => Promise<void>,
+) {
+  const destination = c.cache.write;
+  if (!destination) throw new Error("Missing persistent cache destination");
+  await withKey(process.env.NIX_CACHE_SIGNING_KEY, c.cache.publicKeys, (key) =>
+    work(signed(destination, key)),
+  );
+}
+
+async function finishUploads() {
+  // A cancelled worker may not have started its build yet.
+  if (!existsSync(join(report, "events.jsonl"))) return;
+  await publish(getConfig(), (dest) =>
+    run(builder(), [
+      "finish-uploads",
+      "--report-dir",
+      report,
+      "--copy-to",
+      dest,
+    ]),
+  );
 }
 
 async function combine(c: Config) {
@@ -341,6 +362,8 @@ async function main() {
       return planSets(getConfig());
     case "execute":
       return execute(getConfig());
+    case "finish-uploads":
+      return finishUploads();
     case "report":
       return combine(getConfig());
     default:

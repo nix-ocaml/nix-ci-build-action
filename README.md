@@ -108,6 +108,11 @@ doesn't have to match, but the same paths must be visible. The builder
 itself is transferred through artifacts in either mode. Its pinned build
 also uses the signed OCaml and upstream nix-eval-jobs caches.
 
+If a worker is cancelled, it has up to three minutes to retry queued
+uploads to the persistent cache. Recovery is best effort and leaves the
+job cancelled. Fork pull requests keep the read caches and use signed
+artifacts for their outputs. They skip live streaming.
+
 For publishing, add this secret mapping to the calling job alongside
 `uses` and `with`. Only give credentials to trusted runs. The private
 signing key must match one of the public keys in the configuration.
