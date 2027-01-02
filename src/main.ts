@@ -43,7 +43,7 @@ import {
 } from "./nix.ts";
 
 // The public workflow pin selects both this adapter and the exact builder.
-const revision = "447754af07a3b9453e3b3704ad9120b4dfd21f07";
+const revision = "7feb6777c5620f32456073d100250ea3e9ff598a";
 const group = process.env.GROUP_ID;
 const stamp = () => Date.now() / 1000;
 const identity = () => ({
