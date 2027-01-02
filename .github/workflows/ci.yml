@@ -56,7 +56,6 @@ jobs:
         env:
           NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
           NIX_CI_LIVE_ENDPOINT: ${{ steps.collector.outputs.endpoint }}
-          NIX_CI_LIVE_URL: ${{ steps.collector.outputs.report-url }}
         run: |
           bash test/live.sh
           node "$PROOF" verify

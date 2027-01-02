@@ -46,7 +46,6 @@ function childEnv() {
     "ACTIONS_ID_TOKEN_REQUEST_URL",
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     "NIX_CI_LIVE_ENDPOINT",
-    "NIX_CI_LIVE_URL",
   ])
     delete env[key];
   return env as Record<string, string>;
@@ -84,7 +83,6 @@ export async function run(
       commandEnv: env,
       finalFlushMs: 20_000,
       endpoint: process.env.NIX_CI_LIVE_ENDPOINT,
-      reportUrl: process.env.NIX_CI_LIVE_URL,
       warning: core.warning,
     });
     if (result.exitCode)

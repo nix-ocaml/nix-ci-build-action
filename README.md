@@ -64,8 +64,8 @@ can follow GitHub jobs and import the combined report through a connected
 GitHub App. This needs no change to the calling workflow.
 
 For live package progress, set the repository variable `NIX_CI_LIVE_ENDPOINT`
-to your trusted collector's HTTPS gRPC origin. Optionally set `NIX_CI_LIVE_URL`
-to its browser origin. Give the calling job the following permissions.
+to your trusted collector's HTTPS gRPC origin. The collector returns the
+browser link. Give the calling job the following permissions.
 
 ```yaml
     permissions:
@@ -78,6 +78,15 @@ authenticates each invocation. The action streams structured data, keeps
 unacknowledged events in the job's artifact and preserves the builder's
 exit status if the collector is down. Without the endpoint or token
 permission, runs use artifacts only. Use `contents: read` for those jobs.
+
+**Live reporting includes unredacted derivation logs.** On pushes, scheduled
+runs, manual runs and same-repository pull requests, the reporter streams
+the original build output to compatible collectors. Anyone with dashboard
+access to the repository can read and download it. Keep secrets out of build
+output. Fork pull requests skip live reporting.
+
+The connected GitHub App publishes a package impact check automatically on
+eligible pull requests when its installation has Checks read and write access.
 
 ## Cache choices
 
