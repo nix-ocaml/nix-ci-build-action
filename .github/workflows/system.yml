@@ -105,6 +105,7 @@ jobs:
           NIX_CI_CHECK_RUN_ID: ${{ job.check_run_id }}
           NIX_CI_LIVE_ENDPOINT: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && vars.NIX_CI_LIVE_ENDPOINT || '' }}
           NIX_CI_LIVE_URL: ${{ vars.NIX_CI_LIVE_URL }}
+          NIX_CI_LIVE_LOGS: ${{ vars.NIX_CI_LIVE_LOGS }}
           NIX_CACHE_SIGNING_KEY: ${{ !inputs.artifacts && secrets.NIX_CACHE_SIGNING_KEY || '' }}
           AWS_ACCESS_KEY_ID: ${{ !inputs.artifacts && secrets.AWS_ACCESS_KEY_ID || '' }}
           AWS_SECRET_ACCESS_KEY: ${{ !inputs.artifacts && secrets.AWS_SECRET_ACCESS_KEY || '' }}

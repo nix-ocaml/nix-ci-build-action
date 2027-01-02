@@ -9,7 +9,7 @@ printf '%s\n' "$root/fixture" > "$root/tool/path"
 cat > "$root/fixture/bin/nix-ci-build" <<'BUILDER'
 #!/usr/bin/env bash
 set -eu
-test -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN-}${ACTIONS_ID_TOKEN_REQUEST_URL-}${NIX_CACHE_SIGNING_KEY-}"
+test -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN-}${ACTIONS_ID_TOKEN_REQUEST_URL-}${NIX_CACHE_SIGNING_KEY-}${NIX_CI_LIVE_LOGS-}"
 node node_modules/@nix-ocaml/nix-ci-reporter/live/gha-smoke.mjs build "$@"
 cat > "$RUNNER_TEMP/nix-ci/plan/execution-plan.json" <<'PLAN'
 {"version":1,"cachedPaths":[],"graph":{},"plan":{"requests":[{"id":"fixture","roots":[]}],"groups":[]}}

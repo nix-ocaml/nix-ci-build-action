@@ -47,6 +47,7 @@ function childEnv() {
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     "NIX_CI_LIVE_ENDPOINT",
     "NIX_CI_LIVE_URL",
+    "NIX_CI_LIVE_LOGS",
   ])
     delete env[key];
   return env as Record<string, string>;

@@ -79,6 +79,12 @@ unacknowledged events in the job's artifact and preserves the builder's
 exit status if the collector is down. Without the endpoint or token
 permission, runs use artifacts only. Use `contents: read` for those jobs.
 
+For trusted workflows, set `NIX_CI_LIVE_LOGS=1` on both the collector and
+the repository (as an Actions variable) to stream the last 32 KiB of each
+observed derivation log. The reporter skips fork pull requests. Redaction
+is best effort. Anyone who can view the run on the dashboard can read these
+tails. Full logs remain in the Actions artifacts.
+
 ## Cache choices
 
 The default is useful for trying the workflow or running PRs without
